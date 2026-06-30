@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Interval Alarm</title>
+<style>
+  :root{
+    --bg:#0d1016;
+    --panel:#151b24;
+    --panel-2:#1b232e;
+    --line:#2a3543;
+    --text:#e8eef5;
+    --muted:#8a98a8;
+    --armed:#ffb02e;       /* counting down */
+    --armed-soft:#5a4418;
+    --ring:#ff3b30;        /* alarm sounding */
+    --ring-soft:#5a1d1a;
+    --track:#222c38;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; height:100%; }
+  body{
+    background:
+      radial-gradient(1200px 700px at 50% -10%, #131a24 0%, var(--bg) 55%) fixed;
+    color:var(--text);
+    font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    min-height:100%;
+    padding:32px 18px 56px;
+    transition:background .25s ease;
+  }
+
+  .eyebrow{
+    font-size:11px;
+    letter-spacing:.32em;
+    text-transform:uppercase;
+    color:var(--muted);
+    font-weight:600;
+  }
+  h1{
+    margin:8px 0 0;
+    font-size:22px;
+    font-weight:650;
+    letter-spacing:.01em;
+  }
+  .lede{
+    margin:6px 0 26px;
+    color:var(--muted);
+    font-size:13.5px;
+    max-width:440px;
+    text-align:center;
+    line-height:1.5;
+  }
+
+  /* ---------- The gauge ---------- */
+  .stage{
+    position:relative;
+    width:300px; height:300px;
+    margin-bottom:8px;
+  }
+  .gauge{ width:100%; height:100%; transform:rotate(-90deg); }
+  .track{ fill:none; stroke:var(--track); stroke-width:14; }
+  .arc{
+    fill:none;
+    stroke:var(--armed);
+    stroke-width:14;
+    stroke-linecap:round;
+    transition:stroke .25s ease;
+  }
+  .tick{ stroke:var(--line); stroke-width:2; }
+  .tick.major{ stroke:#3a4757; stroke-width:2.5; }
+
+  .readout{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column;
+    align-items:center; justify-content:center;
+    gap:4px; pointer-events:none;
+  }
+  .time{
+    font-family:var(--mono);
+    font-size:58px;
+    font-weight:600;
+    letter-spacing:.01em;
+    line-height:1;
+    font-variant-numeric:tabular-nums;
+  }
+  .state{
+    font-size:11px; letter-spacing:.28em; text-transform:uppercase;
+    color:var(--muted); font-weight:600;
+  }
+  .at{ font-size:12px; color:var(--muted); font-family:var(--mono); height:14px; }
+
+  /* state-driven coloring */
+  body.armed .arc{ stroke:var(--armed); }
+  body.armed .state{ color:var(--armed); }
+  body.ringing{ background:radial-gradient(1200px 700px at 50% -10%, #2a1413 0%, #160c0c 60%) fixed; }
+  body.ringing .arc{ stroke:var(--ring); }
+  body.ringing .state{ color:var(--ring); }
+  body.ringing .time{ color:var(--ring); }
+  body.ringing .stage{ animation:pulse .6s ease-in-out infinite; }
+  @keyframes pulse{ 0%,100%{ transform:scale(1); } 50%{ transform:scale(1.045); } }
+
+  /* ---------- Controls ---------- */
+  .panel{
+    width:100%; max-width:440px;
+    background:linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+    border:1px solid var(--line);
+    border-radius:16px;
+    padding:18px 18px 20px;
+    margin-top:18px;
+  }
+  .row{ display:flex; align-items:center; justify-content:space-between; gap:14px; padding:11px 0; }
+  .row + .row{ border-top:1px solid var(--line); }
+  .row label{ font-size:13.5px; color:var(--text); font-weight:560; }
+  .row .hint{ display:block; font-size:11.5px; color:var(--muted); margin-top:2px; font-weight:400; }
+  .controlwrap{ display:flex; align-items:center; gap:8px; flex-shrink:0; }
+
+  input[type=number]{
+    width:62px; background:#0f151d; color:var(--text);
+    border:1px solid var(--line); border-radius:9px;
+    padding:9px 8px; font-family:var(--mono); font-size:15px; text-align:center;
+  }
+  .unit{ font-size:12px; color:var(--muted); }
+
+  select{
+    background:#0f151d; color:var(--text); border:1px solid var(--line);
+    border-radius:9px; padding:9px 10px; font-size:13.5px; font-family:var(--sans);
+  }
+
+  input[type=range]{ width:130px; accent-color:var(--armed); }
+
+  .seg{ display:inline-flex; background:#0f151d; border:1px solid var(--line); border-radius:9px; overflow:hidden; }
+  .seg button{
+    background:transparent; border:0; color:var(--muted);
+    padding:8px 12px; font-size:12.5px; font-weight:560; cursor:pointer;
+    font-family:var(--sans);
+  }
+  .seg button.active{ background:var(--armed-soft); color:var(--armed); }
+
+  /* ---------- Action buttons ---------- */
+  .actions{ width:100%; max-width:440px; display:flex; gap:12px; margin-top:16px; }
+  .btn{
+    flex:1; border:0; border-radius:13px; padding:16px 14px;
+    font-size:15px; font-weight:650; cursor:pointer; font-family:var(--sans);
+    letter-spacing:.01em; transition:transform .04s ease, filter .15s ease, background .15s ease;
+  }
+  .btn:active{ transform:translateY(1px); }
+  .btn.primary{ background:var(--armed); color:#1a1206; }
+  .btn.primary:hover{ filter:brightness(1.06); }
+  .btn.ghost{ background:#1b232e; color:var(--text); border:1px solid var(--line); }
+  .btn.ghost:hover{ background:#212c38; }
+  .btn.stop{ background:#262e39; color:var(--text); border:1px solid var(--line); }
+  .btn.danger{ background:var(--ring); color:#1c0907; }
+  .btn.danger:hover{ filter:brightness(1.06); }
+  .btn:disabled{ opacity:.4; cursor:not-allowed; }
+
+  .hidden{ display:none !important; }
+  input:disabled, select:disabled{ opacity:.45; cursor:not-allowed; }
+
+  .footnote{ color:var(--muted); font-size:11.5px; max-width:440px; margin-top:18px; text-align:center; line-height:1.5; }
+
+  :focus-visible{ outline:2px solid var(--armed); outline-offset:2px; border-radius:6px; }
+  body.ringing :focus-visible{ outline-color:var(--ring); }
+
+  @media (max-width:460px){
+    .time{ font-size:50px; }
+    .stage{ width:260px; height:260px; }
+  }
+  @media (prefers-reduced-motion: reduce){
+    body.ringing .stage{ animation:none; }
+  }
+</style>
+</head>
+<body class="idle">
+
+  <div class="eyebrow">Interval Alarm</div>
+  <h1>Loud reminder, on repeat</h1>
+  <p class="lede">Sounds a loud alarm at a fixed interval and keeps repeating until you stop it. Set the interval, pick a sound, press Arm.</p>
+
+  <div class="stage">
+    <svg class="gauge" viewBox="0 0 300 300" aria-hidden="true">
+      <circle class="track" cx="150" cy="150" r="130"></circle>
+      <circle class="arc"   cx="150" cy="150" r="130" id="arc"
+              stroke-dasharray="816.81" stroke-dashoffset="0"></circle>
+      <g id="ticks"></g>
+    </svg>
+    <div class="readout">
+      <div class="state" id="state">Idle</div>
+      <div class="time" id="time">05:00</div>
+      <div class="at" id="at"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <div>
+        <label for="min">Interval</label>
+        <span class="hint">How long between each alarm</span>
+      </div>
+      <div class="controlwrap">
+        <input type="number" id="min" min="0" max="999" value="5"><span class="unit">min</span>
+        <input type="number" id="sec" min="0" max="59" value="0"><span class="unit">sec</span>
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label>When it goes off</label>
+        <span class="hint">Keep ringing, or auto-stop and wait</span>
+      </div>
+      <div class="controlwrap">
+        <div class="seg" id="ringmode">
+          <button data-mode="forever" class="active">Until I stop</button>
+          <button data-mode="duration">For…</button>
+        </div>
+        <input type="number" id="ringsec" min="1" max="600" value="30" class="hidden"><span class="unit hidden" id="ringsecunit">sec</span>
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label for="sound">Sound</label>
+        <span class="hint">Try a few — they're meant to be heard</span>
+      </div>
+      <div class="controlwrap">
+        <select id="sound">
+          <option value="siren">Two-tone siren</option>
+          <option value="klaxon">Klaxon honk</option>
+          <option value="beeps">Rapid beeps</option>
+          <option value="airhorn">Air horn</option>
+        </select>
+        <button class="btn ghost" id="test" style="flex:0; padding:9px 12px; font-size:13px;">Test</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label for="vol">Volume</label>
+        <span class="hint">Also turn up your device — this is the cap</span>
+      </div>
+      <div class="controlwrap">
+        <input type="range" id="vol" min="0" max="100" value="90">
+        <span class="unit" id="volval" style="width:34px; text-align:right;">90%</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="btn primary" id="start">Arm alarm</button>
+    <button class="btn stop hidden" id="stop">Stop</button>
+    <button class="btn danger hidden" id="dismiss">Stop ringing</button>
+  </div>
+
+  <p class="footnote">Keep this tab open while it's armed. Browsers slow down background tabs, so for exact timing leave it visible. On phones, screen-on is most reliable.</p>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---------- elements ----------
+  const $ = id => document.getElementById(id);
+  const minEl=$('min'), secEl=$('sec'), ringSecEl=$('ringsec'), ringSecUnit=$('ringsecunit');
+  const soundEl=$('sound'), volEl=$('vol'), volVal=$('volval');
+  const startBtn=$('start'), stopBtn=$('stop'), dismissBtn=$('dismiss'), testBtn=$('test');
+  const stateEl=$('state'), timeEl=$('time'), atEl=$('at'), arc=$('arc');
+  const ringModeWrap=$('ringmode');
+
+  const R=130, CIRC=2*Math.PI*R;
+  arc.setAttribute('stroke-dasharray', CIRC.toFixed(2));
+
+  // draw ticks around the dial
+  (function ticks(){
+    const g=$('ticks'); const cx=150, cy=150;
+    for(let i=0;i<60;i++){
+      const a=(i/60)*Math.PI*2;
+      const major=i%5===0;
+      const r1=major?100:106, r2=112;
+      const x1=cx+r1*Math.cos(a), y1=cy+r1*Math.sin(a);
+      const x2=cx+r2*Math.cos(a), y2=cy+r2*Math.sin(a);
+      const ln=document.createElementNS('http://www.w3.org/2000/svg','line');
+      ln.setAttribute('x1',x1); ln.setAttribute('y1',y1);
+      ln.setAttribute('x2',x2); ln.setAttribute('y2',y2);
+      ln.setAttribute('class','tick'+(major?' major':''));
+      g.appendChild(ln);
+    }
+  })();
+
+  // ---------- state ----------
+  let running=false, ringing=false;
+  let intervalMs=300000, nextAt=0, tick=null, ringTimeout=null;
+  let ringMode='forever', ringSecs=30;
+  let titleTimer=null; const baseTitle=document.title;
+  let wakeLock=null;
+
+  // ---------- audio engine ----------
+  let actx=null, master=null, comp=null, nodes=[];
+
+  function ensureCtx(){
+    if(!actx){
+      actx = new (window.AudioContext||window.webkitAudioContext)();
+      comp = actx.createDynamicsCompressor();
+      comp.threshold.value=-18; comp.knee.value=12; comp.ratio.value=6;
+      comp.attack.value=0.002; comp.release.value=0.2;
+      master = actx.createGain();
+      master.gain.value = volScalar();
+      master.connect(comp); comp.connect(actx.destination);
+    }
+    if(actx.state==='suspended') actx.resume();
+  }
+  function volScalar(){ return Math.pow((+volEl.value)/100, 1.4); } // perceptual taper
+
+  function makeOsc(type,freq){
+    const o=actx.createOscillator(); o.type=type; o.frequency.value=freq; return o;
+  }
+
+  // returns array of nodes to keep alive; siren/klaxon/beeps/airhorn
+  function buildSound(profile){
+    const now=actx.now? actx.now : actx.currentTime; const t=actx.currentTime;
+    const out=[];
+
+    function group(){
+      const g=actx.createGain(); g.gain.value=0; g.connect(master); return g;
+    }
+
+    if(profile==='siren'){
+      const g=group(); g.gain.value=0.9;
+      const c1=makeOsc('sawtooth',760), c2=makeOsc('sawtooth',763); // detuned pair = fuller
+      // two-tone sweep via square LFO modulating frequency
+      const lfo=makeOsc('square',2.2); const ldepth=actx.createGain(); ldepth.gain.value=260;
+      lfo.connect(ldepth); ldepth.connect(c1.frequency); ldepth.connect(c2.frequency);
+      c1.connect(g); c2.connect(g);
+      [c1,c2,lfo].forEach(n=>n.start());
+      out.push(c1,c2,lfo,ldepth,g);
+    }
+    else if(profile==='klaxon'){
+      const g=group(); g.gain.value=0.85;
+      const c1=makeOsc('sawtooth',220), c2=makeOsc('square',330);
+      // honk envelope: amplitude LFO ~1.6Hz square
+      const lfo=makeOsc('square',1.6); const lg=actx.createGain(); lg.gain.value=0.5;
+      const base=actx.createConstantSource(); base.offset.value=0.5;
+      base.connect(g.gain); lfo.connect(lg); lg.connect(g.gain);
+      c1.connect(g); c2.connect(g);
+      [c1,c2,lfo,base].forEach(n=>n.start());
+      out.push(c1,c2,lfo,lg,base,g);
+    }
+    else if(profile==='beeps'){
+      const g=group();
+      const c1=makeOsc('square',1040), c2=makeOsc('square',1560);
+      // gating LFO ~6Hz -> sharp on/off beeps
+      const lfo=makeOsc('square',6); const lg=actx.createGain(); lg.gain.value=0.45;
+      const base=actx.createConstantSource(); base.offset.value=0.45;
+      base.connect(g.gain); lfo.connect(lg); lg.connect(g.gain);
+      c1.connect(g); c2.connect(g);
+      [c1,c2,lfo,base].forEach(n=>n.start());
+      out.push(c1,c2,lfo,lg,base,g);
+    }
+    else if(profile==='airhorn'){
+      const g=group(); g.gain.value=0.95;
+      // stacked harmonics for a brassy blast
+      [233,311,466,622].forEach(f=>{ const o=makeOsc('sawtooth',f); o.connect(g); o.start(); out.push(o); });
+      // slow wobble
+      const lfo=makeOsc('sine',5); const lg=actx.createGain(); lg.gain.value=18;
+      lfo.connect(lg); out.forEach(o=>{ if(o.frequency) lg.connect(o.frequency); }); lfo.start();
+      out.push(lfo,lg,g);
+    }
+    return out;
+  }
+
+  function startSound(){
+    ensureCtx();
+    if(nodes.length) return;
+    master.gain.setTargetAtTime(volScalar(), actx.currentTime, 0.01);
+    nodes = buildSound(soundEl.value);
+  }
+  function stopSound(){
+    if(!nodes.length) return;
+    const t=actx.currentTime;
+    try{ master.gain.setTargetAtTime(0.0001, t, 0.02); }catch(e){}
+    const toStop=nodes; nodes=[];
+    setTimeout(()=>{ toStop.forEach(n=>{ try{n.stop&&n.stop();}catch(e){} try{n.disconnect&&n.disconnect();}catch(e){} });
+      if(actx) try{ master.gain.setTargetAtTime(volScalar(), actx.currentTime, 0.01);}catch(e){} }, 80);
+  }
+
+  // ---------- title flash ----------
+  function startTitleFlash(){
+    let on=false;
+    titleTimer=setInterval(()=>{ document.title = (on?'🔔 ALARM':'⏰ ALARM') ; on=!on; },550);
+  }
+  function stopTitleFlash(){ clearInterval(titleTimer); titleTimer=null; document.title=baseTitle; }
+
+  // ---------- wake lock ----------
+  async function acquireWake(){ try{ if('wakeLock' in navigator){ wakeLock=await navigator.wakeLock.request('screen'); } }catch(e){} }
+  function releaseWake(){ try{ wakeLock&&wakeLock.release(); }catch(e){} wakeLock=null; }
+  document.addEventListener('visibilitychange',()=>{ if(running && document.visibilityState==='visible' && !wakeLock) acquireWake(); });
+
+  // ---------- helpers ----------
+  function readInterval(){
+    const m=Math.max(0,Math.floor(+minEl.value||0));
+    const s=Math.min(59,Math.max(0,Math.floor(+secEl.value||0)));
+    let ms=(m*60+s)*1000;
+    if(ms<1000) ms=1000; // floor 1s for safety
+    return ms;
+  }
+  function fmt(ms){
+    ms=Math.max(0,ms);
+    const total=Math.round(ms/1000);
+    const m=Math.floor(total/60), s=total%60;
+    return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+  }
+  function clockAt(ms){
+    const d=new Date(Date.now()+ms);
+    return d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  }
+
+  function setBody(cls){ document.body.className=cls; }
+
+  function paintArc(remaining,total){
+    const frac = total>0 ? Math.max(0,Math.min(1, remaining/total)) : 0;
+    arc.setAttribute('stroke-dashoffset', (CIRC*(1-frac)).toFixed(2));
+  }
+
+  // ---------- core loop ----------
+  function schedule(){ intervalMs=readInterval(); nextAt=Date.now()+intervalMs; }
+
+  function loop(){
+    if(!running) return;
+    if(ringing){ timeEl.textContent='00:00'; return; }
+    const remaining=nextAt-Date.now();
+    if(remaining<=0){ trigger(); return; }
+    timeEl.textContent=fmt(remaining);
+    paintArc(remaining,intervalMs);
+    atEl.textContent='next at '+clockAt(remaining);
+  }
+
+  function trigger(){
+    ringing=true;
+    setBody('ringing');
+    stateEl.textContent='Ringing';
+    timeEl.textContent='00:00';
+    atEl.textContent='';
+    paintArc(0,intervalMs);
+    startSound(); startTitleFlash();
+    stopBtn.classList.add('hidden');
+    dismissBtn.classList.remove('hidden');
+    dismissBtn.focus();
+    if(ringMode==='duration'){
+      ringTimeout=setTimeout(()=>{ if(ringing) nextRound(); }, ringSecs*1000);
+    }
+  }
+
+  // dismiss current ring, continue cycle
+  function nextRound(){
+    clearTimeout(ringTimeout); ringTimeout=null;
+    ringing=false;
+    stopSound(); stopTitleFlash();
+    if(!running){ goIdle(); return; }
+    setBody('armed'); stateEl.textContent='Armed';
+    dismissBtn.classList.add('hidden');
+    stopBtn.classList.remove('hidden');
+    schedule();
+  }
+
+  function start(){
+    ensureCtx();                 // unlock audio on user gesture
+    intervalMs=readInterval();
+    running=true; ringing=false;
+    setBody('armed'); stateEl.textContent='Armed';
+    startBtn.classList.add('hidden');
+    stopBtn.classList.remove('hidden');
+    dismissBtn.classList.add('hidden');
+    setInputsDisabled(true);
+    schedule();
+    clearInterval(tick); tick=setInterval(loop,200); loop();
+    acquireWake();
+  }
+
+  function stopAll(){
+    running=false; ringing=false;
+    clearInterval(tick); tick=null;
+    clearTimeout(ringTimeout); ringTimeout=null;
+    stopSound(); stopTitleFlash(); releaseWake();
+    goIdle();
+  }
+
+  function goIdle(){
+    setBody('idle'); stateEl.textContent='Idle';
+    intervalMs=readInterval();
+    timeEl.textContent=fmt(intervalMs);
+    atEl.textContent='';
+    paintArc(intervalMs,intervalMs);
+    startBtn.classList.remove('hidden');
+    stopBtn.classList.add('hidden');
+    dismissBtn.classList.add('hidden');
+    setInputsDisabled(false);
+    startBtn.focus();
+  }
+
+  function setInputsDisabled(d){
+    minEl.disabled=d; secEl.disabled=d; ringSecEl.disabled=d;
+    ringModeWrap.querySelectorAll('button').forEach(b=>b.disabled=d);
+  }
+
+  // ---------- wiring ----------
+  startBtn.addEventListener('click', start);
+  stopBtn.addEventListener('click', stopAll);
+  dismissBtn.addEventListener('click', nextRound);
+
+  testBtn.addEventListener('click', ()=>{
+    ensureCtx();
+    if(nodes.length){ stopSound(); testBtn.textContent='Test'; return; }
+    startSound(); testBtn.textContent='Stop';
+    setTimeout(()=>{ if(!ringing){ stopSound(); testBtn.textContent='Test'; } }, 2500);
+  });
+
+  ringModeWrap.addEventListener('click', e=>{
+    const b=e.target.closest('button'); if(!b||b.disabled) return;
+    ringModeWrap.querySelectorAll('button').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    ringMode=b.dataset.mode;
+    const dur = ringMode==='duration';
+    ringSecEl.classList.toggle('hidden',!dur);
+    ringSecUnit.classList.toggle('hidden',!dur);
+  });
+
+  ringSecEl.addEventListener('change', ()=>{ ringSecs=Math.max(1,Math.floor(+ringSecEl.value||30)); });
+
+  volEl.addEventListener('input', ()=>{
+    volVal.textContent=volEl.value+'%';
+    if(actx && master) master.gain.setTargetAtTime(volScalar(), actx.currentTime, 0.02);
+  });
+
+  // live preview of interval while idle
+  [minEl,secEl].forEach(el=>el.addEventListener('input',()=>{
+    if(!running){ timeEl.textContent=fmt(readInterval()); }
+  }));
+
+  // keyboard: space to arm/stop, Esc to silence
+  document.addEventListener('keydown', e=>{
+    if(e.target.tagName==='INPUT'||e.target.tagName==='SELECT') return;
+    if(e.code==='Space'){ e.preventDefault(); if(ringing) nextRound(); else if(running) stopAll(); else start(); }
+    if(e.code==='Escape' && ringing){ e.preventDefault(); nextRound(); }
+  });
+
+  // init
+  volVal.textContent=volEl.value+'%';
+  goIdle();
+})();
+</script>
+</body>
+</html>
